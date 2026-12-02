@@ -1,0 +1,20 @@
+# ===== 敏感：浏览器登录态（含 cookies）=====
+browser_profile/
+
+# ===== 敏感：含账号数据的名单文件 =====
+to_follow.txt
+follows.csv
+follow_list.txt
+usernames_only.txt
+follow_links.html
+select_accounts.html
+quax-*.json
+
+# ===== 运行时状态与日志（含用户名）=====
+follow_state.json
+follow_log.txt
+
+# ===== Python 缓存 =====
+__pycache__/
+*.pyc
+*.pyo
