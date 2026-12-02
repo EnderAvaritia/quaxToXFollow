@@ -1,28 +1,28 @@
-import json
+import argparse
+import glob
 import io
+import json
 import os
+import sys
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.join(os.path.dirname(BASE), "quax-2026-12-02.json")
 
-with io.open(SRC, encoding="utf-8") as f:
-    subs = json.load(f)["subscriptions"]
 
-subs.sort(key=lambda x: (-int(x.get("verified") or 0), x["screen_name"].lower()))
+def find_src(arg):
+    """确定源 JSON：优先 --src；否则自动查找上级目录的 quax-*.json（取最新）。"""
+    if arg:
+        p = os.path.abspath(arg)
+        if not os.path.exists(p):
+            sys.exit(f"[错误] 找不到指定文件：{p}")
+        return p
+    parent = os.path.dirname(BASE)
+    cands = sorted(glob.glob(os.path.join(parent, "quax-*.json")))
+    if not cands:
+        sys.exit("[错误] 未找到 quax-*.json，请用 --src 指定导出文件路径")
+    return cands[-1]
 
-items = []
-for x in subs:
-    img = (x.get("profile_image_url_https") or "").replace("_normal.", "_200x200.")
-    items.append({
-        "sn": x["screen_name"],
-        "name": x.get("name") or "",
-        "verified": int(x.get("verified") or 0),
-        "img": img,
-    })
 
-data_json = json.dumps(items, ensure_ascii=False)
-
-html = r"""<!doctype html>
+HTML_TEMPLATE = r"""<!doctype html>
 <html lang="zh">
 <head>
 <meta charset="utf-8">
@@ -196,8 +196,38 @@ render("");
 </html>
 """
 
-html = html.replace("__DATA__", data_json)
-out = os.path.join(BASE, "select_accounts.html")
-with io.open(out, "w", encoding="utf-8") as f:
-    f.write(html)
-print("written:", out, "items:", len(items))
+
+def main():
+    ap = argparse.ArgumentParser(description="从 QuaX 导出 JSON 生成可勾选筛选表格 select_accounts.html")
+    ap.add_argument("--src", help="QuaX 导出 JSON 路径（默认自动查找上级目录的 quax-*.json）")
+    args = ap.parse_args()
+
+    src = find_src(args.src)
+    print("source:", src)
+
+    with io.open(src, encoding="utf-8") as f:
+        subs = json.load(f)["subscriptions"]
+
+    subs.sort(key=lambda x: (-int(x.get("verified") or 0), x["screen_name"].lower()))
+
+    items = []
+    for x in subs:
+        img = (x.get("profile_image_url_https") or "").replace("_normal.", "_200x200.")
+        items.append({
+            "sn": x["screen_name"],
+            "name": x.get("name") or "",
+            "verified": int(x.get("verified") or 0),
+            "img": img,
+        })
+
+    data_json = json.dumps(items, ensure_ascii=False)
+    html = HTML_TEMPLATE.replace("__DATA__", data_json)
+
+    out = os.path.join(BASE, "select_accounts.html")
+    with io.open(out, "w", encoding="utf-8") as f:
+        f.write(html)
+    print("written:", out, "items:", len(items))
+
+
+if __name__ == "__main__":
+    main()

@@ -201,11 +201,16 @@ A：脚本会自动识别该提示页并点击「继续查看 / View profile」�
 
 ## 11. 重新生成名单文件
 
-如原始导出文件有更新，可重新生成：
+如 QuaX 导出文件有更新，可重新生成：
 
 ```bash
+# 默认自动查找「上级目录」里的 quax-*.json（取最新）
 python organize.py       # 生成 csv / txt / 链接页
 python make_selector.py  # 生成可勾选表格 select_accounts.html
+
+# 也可显式指定导出文件
+python organize.py --src "D:\path\to\quax-2026-12-02.json"
+python make_selector.py --src "D:\path\to\quax-2026-12-02.json"
 ```
 
 > 生成结果含账号数据，请按第 9 节要求保管。
