@@ -9,10 +9,11 @@
 """
 import argparse
 import json
+import os
 
 from playwright.sync_api import sync_playwright
 
-from follow_x import launch, patch_context, check_logged_in, load_list, log
+from follow_x import launch, patch_context, check_logged_in, load_list, log, parse_proxy
 
 JS_SIG = """() => {
   const body = document.body ? document.body.innerText : '';
@@ -87,10 +88,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("username", nargs="?", help="单个要检查的用户名")
     ap.add_argument("--scan", type=int, default=0, help="从名单扫前 N 个，遇到警告页停止")
+    ap.add_argument("--proxy", default=os.environ.get("X_PROXY"),
+                    help="代理，如 http://host:port 或 socks5://user:pass@host:port（也可用环境变量 X_PROXY）")
     args = ap.parse_args()
 
+    proxy = parse_proxy(args.proxy)
+
     with sync_playwright() as p:
-        ctx = launch(p, headed=True)
+        ctx = launch(p, headed=True, proxy=proxy)
         patch_context(ctx)
         try:
             if args.scan:

@@ -94,12 +94,22 @@ python follow_x.py
 | `--limit N` | 本轮最多处理 N 个 | 全部 |
 | `--min-delay X` | 两次关注之间的最短间隔（秒） | 5 |
 | `--max-delay X` | 两次关注之间的最长间隔（秒） | 11 |
+| `--rate-wait X` | 触发限流后每次自动等待的秒数 | 900 |
+| `--rate-max-waits N` | 限流最多自动等待几次（超过才停止） | 3 |
+| `--proxy URL` | 代理地址（`http://host:port` / `socks5://user:pass@host:port`），也可用环境变量 `X_PROXY` | 无 |
 
 示例：
 
 ```bash
 # 本轮只关注 50 个，间隔 6–12 秒
 python follow_x.py --limit 50 --min-delay 6 --max-delay 12
+
+# 走代理并调整限流等待策略
+python follow_x.py --proxy socks5://user:pass@127.0.0.1:1080 --rate-wait 600 --rate-max-waits 5
+
+# 代理也可用环境变量设置
+# set X_PROXY=http://127.0.0.1:7890   （Windows CMD）
+python follow_x.py
 ```
 
 ---
@@ -129,6 +139,7 @@ python follow_x.py --limit 50 --min-delay 6 --max-delay 12
 | `protected` | 账号受保护 | 否 |
 | `blocked` | 你已屏蔽该账号 | 否 |
 | `clicked_unverified` | 已点击但未确认关注成功 | 是 |
+| `gate` | 敏感内容警告页未能展开 | 是 |
 | `unknown` | 页面状态无法判定 | 是 |
 | `timeout` | 加载超时 | 是 |
 | `error:*` | 运行出错 | 是 |
@@ -137,11 +148,17 @@ python follow_x.py --limit 50 --min-delay 6 --max-delay 12
 
 ---
 
-## 8. 断点续跑与限流
+## 8. 断点续跑、限流与运行报告
 
 - **断点续跑**：直接再次运行 `python follow_x.py`，已完成的会自动跳过。
-- **触发限流**：当 X 提示「暂时无法关注更多 / 操作过于频繁」时，脚本**自动停止**并保存进度。通常等待数小时后重跑即可继续。
+- **触发限流自动等待**：当 X 提示「暂时无法关注更多 / 操作过于频繁」时，脚本会**自动等待后重试同一账号**（默认每次等 900 秒、最多 3 次，可用 `--rate-wait` / `--rate-max-waits` 调整）。超过次数才停止，下次重跑会从该账号继续。
 - **登录失效**：脚本检测到跳转登录页时会停止，重新运行 `--login` 即可。
+- **运行报告**：每轮结束都会在终端打印报告，并保存 `report_<时间>.txt`，分组列出：
+  - ✅ 本轮成功关注的账号
+  - ↩ 之前已关注过
+  - ⏭ 跳过（不存在/封禁/受保护/屏蔽）
+  - ⚠ 待重试（未知/超时/出错）
+  - ⛔ 限流 / 登录问题
 
 ---
 

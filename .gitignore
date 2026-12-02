@@ -13,6 +13,7 @@ quax-*.json
 # ===== 运行时状态与日志（含用户名）=====
 follow_state.json
 follow_log.txt
+report_*.txt
 
 # ===== Python 缓存 =====
 __pycache__/
