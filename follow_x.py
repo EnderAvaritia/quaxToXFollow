@@ -156,14 +156,25 @@ def do_login(ctx):
 
 
 JS_DETECT = """() => {
-  // 1) 语言无关：X 的关注按钮 data-testid 为 "<id>-follow"，已关注为 "<id>-unfollow"
-  const unf = document.querySelector('[data-testid$="-unfollow"]');
+  // 只作用于主页主栏，避免命中右侧「You might like」推荐位的关注按钮
+  const primary = document.querySelector('[data-testid="primaryColumn"]') || document;
+
+  // 0) 敏感内容警告页（emptyState）—— 优先识别，避免被主栏外的推荐关注按钮干扰
+  const emptyHeader = primary.querySelector('[data-testid="empty_state_header_text"]');
+  if (emptyHeader) {
+    const bodyEl = primary.querySelector('[data-testid="empty_state_body_text"]');
+    const txt = (emptyHeader.innerText || '') + ' ' + ((bodyEl && bodyEl.innerText) || '');
+    if (/potentially sensitive|sensitive content|sensitive media|Caution:|敏感内容|敏感媒体/i.test(txt)) return 'gate';
+  }
+
+  // 1) 关注状态（限定主栏）
+  const unf = primary.querySelector('[data-testid$="-unfollow"]');
   if (unf) return 'following';
-  const fol = document.querySelector('[data-testid$="-follow"]');
+  const fol = primary.querySelector('[data-testid$="-follow"]');
   if (fol) { fol.setAttribute('data-autofollow', '1'); return 'follow'; }
 
-  // 2) 文本兜底（中英文）
-  const els = [...document.querySelectorAll('button, div[role="button"]')];
+  // 2) 文本兜底（中英文，限定主栏）
+  const els = [...primary.querySelectorAll('button, div[role="button"]')];
   const norm = e => (e.innerText || '').trim();
   const followingTexts = ['Following', 'Unfollow', 'Pending', '正在关注', '取消关注', '待处理'];
   if (els.some(e => followingTexts.includes(norm(e)))) return 'following';
@@ -171,7 +182,7 @@ JS_DETECT = """() => {
   const f = els.find(e => followTexts.includes(norm(e)));
   if (f) { f.setAttribute('data-autofollow', '1'); return 'follow'; }
 
-  // 3) 异常账号状态
+  // 3) 异常账号状态（整页文案）
   const t = document.body ? document.body.innerText : '';
   if (/This account doesn['’]t exist|Hmm\\.\\.\\.that page doesn|此账号不存在|账号不存在|该账号不存在|找不到.{0,6}账号/i.test(t)) return 'notfound';
   if (/Account suspended|This account has been suspended|账号已被冻结|账号已停用|已冻结/i.test(t)) return 'suspended';
@@ -186,24 +197,23 @@ JS_RATE_LIMIT = """() => {
 }"""
 
 JS_NOW_FOLLOWING = """() => {
-  if (document.querySelector('[data-testid$="-unfollow"]')) return true;
-  const els = [...document.querySelectorAll('button, div[role="button"]')];
+  const primary = document.querySelector('[data-testid="primaryColumn"]') || document;
+  if (primary.querySelector('[data-testid$="-unfollow"]')) return true;
+  const els = [...primary.querySelectorAll('button, div[role="button"]')];
   const norm = e => (e.innerText || '').trim();
   return els.some(e => ['Following', 'Unfollow', '正在关注', '取消关注'].includes(norm(e)));
 }"""
 
-# 敏感内容提示页：检测警示文案并标记「继续查看」按钮
-JS_SENSITIVE_GATE = """() => {
-  const t = document.body ? document.body.innerText : '';
-  const isGate = /Caution:?\\s*This profile may include potentially sensitive content|potentially sensitive content|敏感内容|可能包含敏感内容|可能含有敏感内容/i.test(t);
-  if (!isGate) return false;
-  // 已经能看到关注按钮，说明不是被拦住的提示页
-  if (document.querySelector('[data-testid$="-follow"], [data-testid$="-unfollow"]')) return false;
-  const els = [...document.querySelectorAll('button, div[role="button"], a[role="button"]')];
-  const norm = e => (e.innerText || '').trim();
-  const labels = ['View profile', 'Yes, view profile', 'View Profile',
-                  '查看个人资料', '是，查看个人资料', '仍要查看', '继续查看', '继续访问'];
-  const btn = els.find(e => labels.includes(norm(e)));
+# 敏感内容警告页：标记「继续查看」按钮（empty_state_button_text 是语言无关的稳定标识）
+JS_GATE_CLICK = """() => {
+  const primary = document.querySelector('[data-testid="primaryColumn"]') || document;
+  let btn = primary.querySelector('[data-testid="empty_state_button_text"]');
+  if (!btn) {
+    const labels = ['Yes, view profile', 'View profile', 'View Profile',
+                    '是，查看个人资料', '查看个人资料', '查看主页', '查看个人主页', '仍要查看', '继续查看', '继续访问'];
+    const els = [...primary.querySelectorAll('button, div[role="button"]')];
+    btn = els.find(e => labels.includes((e.innerText || '').trim()));
+  }
   if (!btn) return false;
   btn.setAttribute('data-gateclick', '1');
   return true;
@@ -211,12 +221,12 @@ JS_SENSITIVE_GATE = """() => {
 
 
 def dismiss_sensitive_gate(page):
-    """若处于敏感内容提示页，点击「继续查看」进入主页，返回是否点击成功。"""
+    """若处于敏感内容警告页，点击「继续查看 / Yes, view profile」进入主页。"""
     try:
-        if not page.evaluate(JS_SENSITIVE_GATE):
+        if not page.evaluate(JS_GATE_CLICK):
             return False
         page.click('[data-gateclick="1"]', timeout=5000)
-        page.wait_for_timeout(1800)
+        page.wait_for_timeout(2200)
         return True
     except Exception:
         return False
@@ -236,14 +246,17 @@ def follow_one(page, sn, state, dry_run):
 
     status = page.evaluate(JS_DETECT)
 
-    # 敏感内容提示页：先点「继续查看」，再重新识别（最多尝试 2 次）
-    if status == "unknown":
+    # 敏感内容警告页：先点「继续查看」，再重新识别（最多尝试 2 次）
+    if status == "gate":
         for _ in range(2):
             if not dismiss_sensitive_gate(page):
                 break
             status = page.evaluate(JS_DETECT)
-            if status != "unknown":
+            if status != "gate":
                 break
+        if status == "unknown":
+            page.wait_for_timeout(1500)
+            status = page.evaluate(JS_DETECT)
 
     if status == "follow":
         if dry_run:
@@ -312,7 +325,7 @@ def do_follow(ctx, limit=None, dry_run=False, min_delay=5.0, max_delay=11.0):
             "notfound": "✖ 账号不存在", "suspended": "✖ 已封禁",
             "protected": "🔒 受保护", "blocked": "✖ 被你屏蔽",
             "would_follow": "→ 将关注", "clicked_unverified": "⚠ 已点击待确认",
-            "unknown": "？状态未知", "timeout": "⏱ 超时",
+            "gate": "🔒 敏感内容页未能展开", "unknown": "？状态未知", "timeout": "⏱ 超时",
         }.get(res, f"⚠ {res}")
         log(f"[{i}/{total}] @{sn}  {tag}")
 
