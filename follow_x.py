@@ -192,6 +192,35 @@ JS_NOW_FOLLOWING = """() => {
   return els.some(e => ['Following', 'Unfollow', '正在关注', '取消关注'].includes(norm(e)));
 }"""
 
+# 敏感内容提示页：检测警示文案并标记「继续查看」按钮
+JS_SENSITIVE_GATE = """() => {
+  const t = document.body ? document.body.innerText : '';
+  const isGate = /Caution:?\\s*This profile may include potentially sensitive content|potentially sensitive content|敏感内容|可能包含敏感内容|可能含有敏感内容/i.test(t);
+  if (!isGate) return false;
+  // 已经能看到关注按钮，说明不是被拦住的提示页
+  if (document.querySelector('[data-testid$="-follow"], [data-testid$="-unfollow"]')) return false;
+  const els = [...document.querySelectorAll('button, div[role="button"], a[role="button"]')];
+  const norm = e => (e.innerText || '').trim();
+  const labels = ['View profile', 'Yes, view profile', 'View Profile',
+                  '查看个人资料', '是，查看个人资料', '仍要查看', '继续查看', '继续访问'];
+  const btn = els.find(e => labels.includes(norm(e)));
+  if (!btn) return false;
+  btn.setAttribute('data-gateclick', '1');
+  return true;
+}"""
+
+
+def dismiss_sensitive_gate(page):
+    """若处于敏感内容提示页，点击「继续查看」进入主页，返回是否点击成功。"""
+    try:
+        if not page.evaluate(JS_SENSITIVE_GATE):
+            return False
+        page.click('[data-gateclick="1"]', timeout=5000)
+        page.wait_for_timeout(1800)
+        return True
+    except Exception:
+        return False
+
 
 def follow_one(page, sn, state, dry_run):
     page.goto(f"https://x.com/{sn}", wait_until="domcontentloaded", timeout=45000)
@@ -206,6 +235,15 @@ def follow_one(page, sn, state, dry_run):
         return "notfound"
 
     status = page.evaluate(JS_DETECT)
+
+    # 敏感内容提示页：先点「继续查看」，再重新识别（最多尝试 2 次）
+    if status == "unknown":
+        for _ in range(2):
+            if not dismiss_sensitive_gate(page):
+                break
+            status = page.evaluate(JS_DETECT)
+            if status != "unknown":
+                break
 
     if status == "follow":
         if dry_run:

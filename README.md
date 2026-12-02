@@ -111,6 +111,7 @@ python follow_x.py --limit 50 --min-delay 6 --max-delay 12
 3. 识别页面状态（**中/英文界面均支持**，优先用按钮的 `data-testid` 判定，避免语言差异）：
    - 未关注 → 点击「关注 / Follow」
    - 已关注 → 跳过
+   - **敏感内容提示页**（`Caution: This profile may include potentially sensitive content` 等）→ 自动点击「继续查看 / View profile」进入主页后继续识别
    - 账号不存在 / 封禁 / 受保护 / 被屏蔽 → 跳过并记录
 4. 每次操作之间随机等待，每处理一批额外暂停，降低触发风控的概率。
 5. 每个账号的结果写入 `follow_state.json`，下次运行自动跳过已完成的，实现**断点续跑**。
@@ -173,6 +174,9 @@ A：执行 `python -m playwright install chromium`；或安装 Google Chrome 让
 
 **Q：中文界面能识别吗？**
 A：可以。识别优先基于按钮的 `data-testid`，与界面语言无关，同时兼容中英文文案。
+
+**Q：遇到「Caution: This profile may include potentially sensitive content」提示页会怎样？**
+A：脚本会自动识别该提示页并点击「继续查看 / View profile」进入主页，然后继续正常关注，不会卡住或被判为未知。
 
 ---
 
